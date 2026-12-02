@@ -2,6 +2,12 @@
 
 All notable changes to the "hunk-review" extension will be documented in this file.
 
+## [0.8.2]
+
+- Fix comments vanishing right after they are sent (and the Comments panel going empty). The store was written in place — truncate, then write — so a read that landed between the two steps saw a half-written file, took it for corruption, renamed it to `comments.json.corrupt-<timestamp>` and restarted the review from an empty store, losing every thread of that repository. The store and the archive are now written atomically (a sibling temp file renamed over the target), so a reader always sees either the old or the new file.
+- A file that still fails to parse is re-read once before anything is quarantined: only genuinely broken JSON is moved aside now. This also covers two VS Code windows open on the same repository.
+- Quarantined stores are kept as `comments.json.corrupt-*` — a review wiped by this bug can be rebuilt from them.
+
 ## [0.8.1]
 
 - Fix "Start review" failing on a working tree whose first changed file is **untracked**: the review opens such a file as a whole-file addition against an empty left side, instead of failing with VS Code's raw "The editor could not be opened because the file was not found". The same applies to a file added to the index and edited since, which has no version in HEAD either.

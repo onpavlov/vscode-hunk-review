@@ -13,7 +13,70 @@ import type {
 	TextAnchor,
 } from './types.js';
 
-const EMPTY: CommentStoreData = { version: 1, comments: [], notes: [] };
+/**
+ * How long to wait before re-reading a file whose JSON did not parse. A read can catch another
+ * writer's non-atomic write in progress (an older build of this extension, a second window on the
+ * same repository); the file is complete again a moment later.
+ */
+const READ_RETRY_MS = 50;
+
+function emptyStore(): CommentStoreData {
+	return { version: 1, comments: [], notes: [] };
+}
+
+function parseStore(raw: string): CommentStoreData | undefined {
+	try {
+		const data = JSON.parse(raw) as Partial<CommentStoreData> | null;
+		if (!data || typeof data !== 'object') {
+			return undefined;
+		}
+		return {
+			version: 1,
+			comments: Array.isArray(data.comments) ? data.comments : [],
+			notes: Array.isArray(data.notes) ? data.notes : [],
+		};
+	} catch {
+		return undefined;
+	}
+}
+
+function parseArchive(raw: string): CommentArchiveData | undefined {
+	try {
+		const data = JSON.parse(raw) as Partial<CommentArchiveData> | null;
+		if (!data || typeof data !== 'object') {
+			return undefined;
+		}
+		return {
+			version: 1,
+			comments: Array.isArray(data.comments) ? data.comments : [],
+			notes: Array.isArray(data.notes) ? data.notes : undefined,
+		};
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Replaces `file` with `data` atomically: write a sibling temp file, then rename it over the
+ * target. A plain write truncates the target first, so a concurrent read — the status bar, the
+ * comment refresh, the note poll, or a second window on the same repository — can see a
+ * half-written file. Such a read used to be taken for corruption, which renamed the store away
+ * and silently dropped every comment in it.
+ */
+async function writeJsonAtomic(file: string, data: unknown): Promise<void> {
+	const tmp = `${file}.tmp-${process.pid}-${crypto.randomUUID()}`;
+	await fs.writeFile(tmp, JSON.stringify(data, null, 2), 'utf8');
+	try {
+		await fs.rename(tmp, file);
+	} catch (err) {
+		await fs.rm(tmp, { force: true }).catch(() => undefined);
+		throw err;
+	}
+}
+
+function delay(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export class CommentStore {
 	private readonly file: string;
@@ -28,27 +91,44 @@ export class CommentStore {
 	}
 
 	async load(): Promise<CommentStoreData> {
-		let raw: string;
-		try {
-			raw = await fs.readFile(this.file, 'utf8');
-		} catch {
+		const raw = await this.readText(this.file);
+		if (raw === undefined) {
 			// File does not exist yet — start empty.
-			return { ...EMPTY, comments: [], notes: [] };
+			return emptyStore();
 		}
+		const parsed = parseStore(raw);
+		if (parsed) {
+			return parsed;
+		}
+		// Renaming the file away on a single failed read loses the whole review if the file was
+		// only caught mid-write, so a second read decides what is really broken JSON.
+		await delay(READ_RETRY_MS);
+		const retriedRaw = await this.readText(this.file);
+		const retried = retriedRaw === undefined ? emptyStore() : parseStore(retriedRaw);
+		if (retried) {
+			return retried;
+		}
+		await this.quarantine();
+		return emptyStore();
+	}
+
+	private async readText(file: string): Promise<string | undefined> {
 		try {
-			const data = JSON.parse(raw) as CommentStoreData;
-			return { version: 1, comments: data.comments ?? [], notes: data.notes ?? [] };
+			return await fs.readFile(file, 'utf8');
 		} catch {
-			// Corrupt JSON — rename and start fresh.
-			const corrupt = `${this.file}.corrupt-${Date.now()}`;
-			try {
-				await fs.rename(this.file, corrupt);
-			} catch {
-				// rename failed — best effort
-			}
-			console.warn(`[hunk-review] comments.json was corrupt; renamed to ${path.basename(corrupt)}`);
-			return { ...EMPTY, comments: [], notes: [] };
+			return undefined;
 		}
+	}
+
+	/** Moves an unparseable store aside so the next write can start clean — never deletes it. */
+	private async quarantine(): Promise<void> {
+		const corrupt = `${this.file}.corrupt-${Date.now()}`;
+		try {
+			await fs.rename(this.file, corrupt);
+		} catch {
+			return; // rename failed — best effort
+		}
+		console.warn(`[hunk-review] comments.json was corrupt; renamed to ${path.basename(corrupt)}`);
 	}
 
 	private exclusive<T>(op: () => Promise<T>): Promise<T> {
@@ -61,7 +141,7 @@ export class CommentStore {
 		// Any write may be the one that creates the directory (e.g. a comment added
 		// before a review was opened) — never let it show up as untracked in git.
 		await ensureGitignore(this.dir);
-		await fs.writeFile(this.file, JSON.stringify(data, null, 2), 'utf8');
+		await writeJsonAtomic(this.file, data);
 	}
 
 	async add(
@@ -178,13 +258,24 @@ export class CommentStore {
 	}
 
 	async loadArchive(): Promise<CommentArchiveData> {
-		try {
-			const data = JSON.parse(await fs.readFile(this.archiveFile, 'utf8')) as CommentArchiveData;
-			return { version: 1, comments: data.comments ?? [], notes: data.notes ?? [] };
-		} catch {
-			// Missing or unreadable archive — start empty (the next archive() rewrites it).
-			return { version: 1, comments: [] };
+		const raw = await this.readText(this.archiveFile);
+		if (raw === undefined) {
+			return { version: 1, comments: [] }; // no archive yet
 		}
+		const parsed = parseArchive(raw);
+		if (parsed) {
+			return parsed;
+		}
+		// Same reasoning as load(): a half-written archive must not be taken for an empty one —
+		// archiving on top of it would drop everything it held.
+		await delay(READ_RETRY_MS);
+		const retriedRaw = await this.readText(this.archiveFile);
+		const retried = retriedRaw === undefined ? undefined : parseArchive(retriedRaw);
+		if (retried) {
+			return retried;
+		}
+		console.warn('[hunk-review] archive.json is unreadable; starting a new archive');
+		return { version: 1, comments: [] };
 	}
 
 	/**
@@ -210,7 +301,7 @@ export class CommentStore {
 			];
 			// Write the archive first: a crash in between duplicates a comment rather than losing it.
 			await ensureGitignore(this.dir);
-			await fs.writeFile(this.archiveFile, JSON.stringify(archive, null, 2), 'utf8');
+			await writeJsonAtomic(this.archiveFile, archive);
 			data.comments = data.comments.filter((c) => !wanted.has(c.id));
 			data.notes = (data.notes ?? []).filter((n) => !wantedNotes.has(n.noteId));
 			await this.write(data);

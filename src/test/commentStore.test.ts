@@ -260,4 +260,58 @@ suite('CommentStore', () => {
 		await new CommentStore(dir).add('a.ts', { newLine: 1 }, 'x');
 		assert.strictEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8'), '*\n');
 	});
+
+	// A plain write truncates the store first, so a reader racing it saw a half-written file,
+	// took it for corruption, renamed it away — and every comment of the review disappeared.
+	test('a store caught mid-write is re-read, not quarantined', async () => {
+		const dir = tmpDir();
+		const file = path.join(dir, 'comments.json');
+		const store = new CommentStore(dir);
+		fs.writeFileSync(file, '{"version": 1, "comments": [');
+		const loading = store.load();
+		// The other writer finishes while the first read is in flight.
+		setTimeout(
+			() => fs.writeFileSync(file, JSON.stringify({ version: 1, comments: [], notes: [note('n1')] })),
+			10,
+		);
+
+		const data = await loading;
+		assert.deepStrictEqual(data.notes?.map((n) => n.noteId), ['n1']);
+		assert.deepStrictEqual(fs.readdirSync(dir).filter((f) => f.includes('.corrupt-')), []);
+	});
+
+	test('a genuinely broken store is quarantined and kept aside', async () => {
+		const dir = tmpDir();
+		const file = path.join(dir, 'comments.json');
+		fs.writeFileSync(file, 'not json at all');
+
+		const data = await new CommentStore(dir).load();
+		assert.deepStrictEqual(data.comments, []);
+		const corrupt = fs.readdirSync(dir).find((f) => f.startsWith('comments.json.corrupt-'));
+		assert.ok(corrupt, 'the unparseable file is kept for recovery');
+		assert.strictEqual(fs.readFileSync(path.join(dir, corrupt), 'utf8'), 'not json at all');
+	});
+
+	test('loads racing writes keep every comment', async () => {
+		const dir = tmpDir();
+		const store = new CommentStore(dir);
+		await store.add('a.ts', { newLine: 1 }, 'first');
+		for (let i = 0; i < 20; i += 1) {
+			await Promise.all([
+				store.add('a.ts', { newLine: i + 2 }, `c${i}`),
+				store.load(),
+				store.load(),
+				store.pendingCount(),
+			]);
+		}
+
+		assert.strictEqual((await store.load()).comments.length, 21);
+		assert.deepStrictEqual(fs.readdirSync(dir).filter((f) => f.includes('.corrupt-')), []);
+	});
+
+	test('a write leaves no temp file behind', async () => {
+		const dir = tmpDir();
+		await new CommentStore(dir).add('a.ts', { newLine: 1 }, 'x');
+		assert.deepStrictEqual(fs.readdirSync(dir).filter((f) => f.includes('.tmp-')), []);
+	});
 });
