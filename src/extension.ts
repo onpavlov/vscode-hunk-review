@@ -13,6 +13,7 @@ import { DEFAULT_ANCHOR_CONTEXT } from './textAnchor.js';
 import { RepoReview } from './repoReview.js';
 import { formatStatusText } from './statusText.js';
 import { isInsideRoot } from './repoPaths.js';
+import { registerEmptyDocumentProvider } from './emptyDocument.js';
 
 const INSTALL_COMMAND = 'npm install --global hunkdiff';
 const INSTALL_DOCS_URL = 'https://www.hunk.dev/docs/start/install/';
@@ -168,7 +169,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		provideCommentingRanges: (document) =>
 			reviewOwning(document.uri)?.bridge.provideCommentingRanges(document) ?? [],
 	};
-	context.subscriptions.push(controller);
+	// The empty side of a diff for a file that has no version in HEAD (or no working tree copy)
+	// is served by this extension, not by `git:` — see emptyDocument.ts.
+	context.subscriptions.push(controller, registerEmptyDocumentProvider());
 
 	// --- repository registry -----------------------------------------------------------------
 

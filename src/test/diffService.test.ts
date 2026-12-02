@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { DiffService } from '../diffService.js';
 import type { GitApiLike, GitRepositoryLike } from '../diffService.js';
+import { EMPTY_DOCUMENT_SCHEME, registerEmptyDocumentProvider } from '../emptyDocument.js';
 
 function fakeRepo(getConfig: (key: string) => Thenable<string>): GitRepositoryLike {
 	return {
@@ -203,6 +204,93 @@ suite('DiffService.readWorkingTreeLines', () => {
 			'one',
 			'two',
 		]);
+	});
+});
+
+suite('DiffService.openDiffForFile (a side without a file)', () => {
+	let dir: string;
+	let emptyDocs: vscode.Disposable;
+
+	setup(() => {
+		dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hunk-review-open-'));
+		emptyDocs = registerEmptyDocumentProvider();
+	});
+	teardown(async () => {
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		emptyDocs.dispose();
+		fs.rmSync(dir, { recursive: true, force: true });
+	});
+
+	/** A repository whose HEAD holds `headFiles` only; the git API is faked, the empty side is real. */
+	function serviceWithHead(headFiles: string[]): DiffService {
+		const repo: GitRepositoryLike = {
+			rootUri: vscode.Uri.file(dir),
+			diff: async () => '',
+			getConfig: async () => '',
+			getObjectDetails: async (_treeish, file) => {
+				if (!headFiles.includes(file)) {
+					throw new Error('Path not known by git');
+				}
+				return { mode: '100644', oid: 'e69de29', size: 0 };
+			},
+			state: { workingTreeChanges: [], indexChanges: [] },
+		};
+		const api: GitApiLike = {
+			repositories: [repo],
+			toGitUri: (uri, ref) =>
+				uri.with({ scheme: 'git', query: JSON.stringify({ path: uri.fsPath, ref }) }),
+		};
+		return new DiffService(() => api, dir);
+	}
+
+	/** The diff editor this test opened; the suite starts and ends with none. */
+	function openDiff(): vscode.TabInputTextDiff {
+		for (const group of vscode.window.tabGroups.all) {
+			for (const tab of group.tabs) {
+				if (tab.input instanceof vscode.TabInputTextDiff) {
+					return tab.input;
+				}
+			}
+		}
+		throw new Error('no diff editor is open');
+	}
+
+	test('a file with no HEAD version is diffed against an empty document', async () => {
+		const file = path.join(dir, 'new.go');
+		fs.writeFileSync(file, 'package mindboximport\n');
+		await serviceWithHead([]).openDiffForFile(vscode.Uri.file(file));
+
+		const diff = openDiff();
+		// `git:` has nothing to serve for HEAD:path here, and the editor used to fail with
+		// "The file was not found" instead of showing the file as added in full.
+		assert.strictEqual(diff.original.scheme, EMPTY_DOCUMENT_SCHEME);
+		assert.strictEqual(diff.original.fsPath, vscode.Uri.file(file).fsPath);
+		assert.strictEqual(diff.modified.toString(), vscode.Uri.file(file).toString());
+		// The editor actually shows that side (an unresolvable document would leave it blank).
+		const left = vscode.window.visibleTextEditors.find(
+			(editor) => editor.document.uri.toString() === diff.original.toString(),
+		);
+		assert.ok(left, 'the empty side is displayed in the diff editor');
+		assert.strictEqual(left.document.getText(), '');
+	});
+
+	test('a file with a HEAD version keeps the git original', async () => {
+		const file = path.join(dir, 'tracked.go');
+		fs.writeFileSync(file, 'package mindboximport\n');
+		await serviceWithHead(['tracked.go']).openDiffForFile(vscode.Uri.file(file));
+
+		const diff = openDiff();
+		assert.strictEqual(diff.original.scheme, 'git');
+		assert.strictEqual(diff.modified.toString(), vscode.Uri.file(file).toString());
+	});
+
+	test('a deleted file is diffed against an empty working tree side', async () => {
+		const file = path.join(dir, 'gone.go');
+		await serviceWithHead(['gone.go']).openDiffForFile(vscode.Uri.file(file));
+
+		const diff = openDiff();
+		assert.strictEqual(diff.original.scheme, 'git');
+		assert.strictEqual(diff.modified.scheme, EMPTY_DOCUMENT_SCHEME);
 	});
 });
 

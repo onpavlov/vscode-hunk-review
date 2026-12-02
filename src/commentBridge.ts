@@ -348,7 +348,11 @@ export class CommentBridge {
 		const side =
 			this.diffSideOf?.(document.uri) ?? (document.uri.scheme === 'git' ? 'old' : 'new');
 		const ranges = (side === 'old' ? changedLines.oldLines : changedLines.newLines).get(rel) ?? [];
-		return ranges.map((r) => new vscode.Range(r.start - 1, 0, r.end - 1, Number.MAX_SAFE_INTEGER));
+		// A hunk that only adds (`-0,0`) or only deletes (`+4,0`) has no lines on one side; its
+		// range is recorded with end < start, which is not a range VS Code could show.
+		return ranges
+			.filter((r) => r.end >= r.start)
+			.map((r) => new vscode.Range(r.start - 1, 0, r.end - 1, Number.MAX_SAFE_INTEGER));
 	}
 
 	refresh(): Promise<void> {

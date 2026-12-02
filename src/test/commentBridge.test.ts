@@ -300,4 +300,27 @@ suite('CommentBridge.provideCommentingRanges (repository root)', () => {
 		);
 		assert.deepStrictEqual(ranges, []);
 	});
+
+	test('offers nothing on a side the hunk adds no lines to', async () => {
+		// A pure deletion (`+4,0`) records a new-side range with end < start — not a range
+		// VS Code can show, so it must not reach the comment controller.
+		const deletionOnly = new CommentBridge(
+			{} as unknown as CommentStore,
+			async () => [],
+			async () => ({
+				newLines: new Map([['services/b.go', [{ start: 4, end: 3 }]]]),
+				oldLines: new Map(),
+			}),
+			(file) => vscode.Uri.file(file),
+			() => undefined,
+			() => false,
+			undefined,
+			() => 'new',
+			repoRoot,
+		);
+		const ranges = await deletionOnly.provideCommentingRanges(
+			documentAt('/work/loyalty-fetcher/services/b.go'),
+		);
+		assert.deepStrictEqual(ranges, []);
+	});
 });

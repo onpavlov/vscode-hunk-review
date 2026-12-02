@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import * as path from 'node:path';
+import { emptyDocumentUri } from './emptyDocument.js';
 
 export interface LineRange {
 	start: number;
@@ -27,6 +28,14 @@ export interface GitRepositoryLike {
 	rootUri: vscode.Uri;
 	diff(cached?: boolean): Thenable<string>;
 	getConfig(key: string): Thenable<string>;
+	/**
+	 * Details of `path` (`/`-separated, repo-relative) in `treeish`; rejects when git does not
+	 * know the path there. Missing from test fakes, which only diff the HEAD side.
+	 */
+	getObjectDetails?(
+		treeish: string,
+		path: string,
+	): Thenable<{ mode: string; oid: string; size: number }>;
 	state: {
 		/** Current branch and commit; absent in test fakes. */
 		HEAD?: { name?: string; commit?: string };
@@ -284,13 +293,36 @@ export class DiffService {
 	}
 
 	async openDiffForFile(modifiedUri: vscode.Uri): Promise<void> {
-		const originalUri = this.getOriginalUri(modifiedUri);
+		const originalUri = await this.getDiffOriginalUri(modifiedUri);
+		// The working tree side is missing for a deleted file; an empty document keeps the
+		// deletion openable, with the removed lines (and their comments) on the old side.
+		const modified = (await fileExists(modifiedUri)) ? modifiedUri : emptyDocumentUri(modifiedUri);
 		await vscode.commands.executeCommand(
 			'vscode.diff',
 			originalUri,
-			modifiedUri,
+			modified,
 			`hunk review: ${path.basename(modifiedUri.fsPath)}`,
 		);
+	}
+
+	/**
+	 * The document to show on the left of the review diff. `git:` serves HEAD, which has no such
+	 * path for an untracked file — or for one added to the index and edited since — and VS Code
+	 * then refuses to open the editor ("The file was not found"). An empty document shows the
+	 * whole file as added instead, which is what the review claims about it.
+	 */
+	private async getDiffOriginalUri(modifiedUri: vscode.Uri): Promise<vscode.Uri> {
+		const repo = this.getRepo();
+		if (!repo?.getObjectDetails) {
+			return this.getOriginalUri(modifiedUri);
+		}
+		const file = path.relative(repo.rootUri.fsPath, modifiedUri.fsPath).split(path.sep).join('/');
+		try {
+			await repo.getObjectDetails('HEAD', file);
+			return this.getOriginalUri(modifiedUri);
+		} catch {
+			return emptyDocumentUri(modifiedUri);
+		}
 	}
 }
 
@@ -302,6 +334,16 @@ export async function readUtf8Lines(uri: vscode.Uri): Promise<string[] | undefin
 		return Buffer.from(bytes).toString('utf8').split(/\r?\n/);
 	} catch {
 		return undefined;
+	}
+}
+
+/** Whether the file is on disk — the review's new side is always a working tree file, never virtual. */
+async function fileExists(uri: vscode.Uri): Promise<boolean> {
+	try {
+		await vscode.workspace.fs.stat(uri);
+		return true;
+	} catch {
+		return false;
 	}
 }
 

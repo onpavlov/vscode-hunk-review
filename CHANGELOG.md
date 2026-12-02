@@ -2,6 +2,12 @@
 
 All notable changes to the "hunk-review" extension will be documented in this file.
 
+## [0.8.1]
+
+- Fix "Start review" failing on a working tree whose first changed file is **untracked**: the review opens such a file as a whole-file addition against an empty left side, instead of failing with VS Code's raw "The editor could not be opened because the file was not found". The same applies to a file added to the index and edited since, which has no version in HEAD either.
+- A **deleted** file now opens too, with an empty working tree side, so its removed lines and any comments on them stay reviewable.
+- If the diff still cannot be opened, the extension says which file it failed on instead of leaving VS Code's error dialog; the next changed file is tried instead.
+
 ## [0.8.0]
 
 - **Multi-root workspaces and several repositories in one window.** Each git repository now gets its own independent review: its own `.hunk-review` store at the repository root, its own hunk session, its own comments and highlighting. Previously everything was tied to the first workspace folder, so in a multi-root workspace the "+" comment button was missing in every other repository.

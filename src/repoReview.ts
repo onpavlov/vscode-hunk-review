@@ -560,10 +560,29 @@ export class RepoReview implements vscode.Disposable {
 			return false;
 		}
 		await ensureGitignore(this.hunkDir);
+		// Open the first changed file; others are opened by clicking the list. A file that cannot
+		// be shown for any reason (e.g. it vanished between the diff and this call) is skipped so
+		// it doesn't take the whole review down with it.
+		let failure: unknown;
+		let opened = false;
 		for (const [file] of changed.newLines) {
 			const uri = vscode.Uri.joinPath(repo.rootUri, file);
-			await this.diff.openDiffForFile(uri);
-			break; // open the first changed file; others are opened by clicking the list
+			try {
+				await this.diff.openDiffForFile(uri);
+				opened = true;
+				break;
+			} catch (err) {
+				failure ??= err;
+			}
+		}
+		if (!opened) {
+			void vscode.window.showErrorMessage(
+				vscode.l10n.t(
+					'Failed to open the review diff: {0}',
+					failure instanceof Error ? failure.message : String(failure),
+				),
+			);
+			return false;
 		}
 		await this.bridge.refresh();
 		await this.refreshDecorations();
