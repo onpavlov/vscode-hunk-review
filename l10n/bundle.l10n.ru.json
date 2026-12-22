@@ -51,5 +51,7 @@
 	"Archived {0} comment(s) after the commit.": "После коммита перенесено в архив комментариев: {0}.",
 	"Comments can only be added to lines changed in the working tree — staged changes are not part of the review.": "Комментарии можно оставлять только на строках, изменённых в рабочем каталоге, — застейдженные изменения в ревью не входят.",
 	"↳ reply to {0}": "↳ ответ на {0}",
-	"hunk {0} is older than {1}: replying to agent notes is unavailable. Update hunk, then reload the window.": "hunk {0} старше {1}: отвечать на заметки агента нельзя. Обновите hunk и перезагрузите окно."
+	"hunk {0} is older than {1}: replying to agent notes is unavailable. Update hunk, then reload the window.": "hunk {0} старше {1}: отвечать на заметки агента нельзя. Обновите hunk и перезагрузите окно.",
+	"Show the full comment": "Показать комментарий целиком",
+	"Comment from {0}": "Комментарий — {0}"
 }

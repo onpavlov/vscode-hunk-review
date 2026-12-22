@@ -3,6 +3,7 @@ import type { HunkNote, StoredComment } from './types.js';
 import type { CommentStore } from './commentStore.js';
 import type { ChangedLines } from './diffService.js';
 import { repoRelative } from './repoPaths.js';
+import { renderCommentBody } from './longComment.js';
 
 /**
  * Re-applies a thread's range to VS Code even when the new range equals the
@@ -249,6 +250,8 @@ export interface ThreadAnchor {
 export interface HunkComment extends vscode.Comment {
 	storeId?: string;
 	noteId?: string;
+	/** whole text when `body` shows a shortened preview — what Edit puts in the textarea */
+	fullText?: string;
 	/** for a 'replyDraft': the note being answered */
 	replyTo?: string;
 	contextValue?: 'pending' | 'stale' | 'editing' | 'note' | 'replyDraft';
@@ -385,8 +388,10 @@ export class CommentBridge {
 			const comments = d.comments.map(
 				(c): HunkComment => ({
 					// Markdown so agent replies keep formatting (**bold**, `code`, lists) —
-					// plain strings turned those into raw asterisks and backticks.
-					body: new vscode.MarkdownString(c.body),
+					// plain strings turned those into raw asterisks and backticks. Long texts
+					// are shortened: VS Code clips a thread taller than the editor silently.
+					body: renderCommentBody(c.body, c.author),
+					fullText: c.body,
 					author: { name: c.author, iconPath: this.avatarUri(c.avatar) },
 					label: c.label,
 					timestamp: c.timestamp,

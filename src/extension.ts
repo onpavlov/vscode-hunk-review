@@ -14,6 +14,7 @@ import { RepoReview } from './repoReview.js';
 import { formatStatusText } from './statusText.js';
 import { isInsideRoot } from './repoPaths.js';
 import { registerEmptyDocumentProvider } from './emptyDocument.js';
+import { registerFullComment } from './longComment.js';
 
 const INSTALL_COMMAND = 'npm install --global hunkdiff';
 const INSTALL_DOCS_URL = 'https://www.hunk.dev/docs/start/install/';
@@ -171,7 +172,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	};
 	// The empty side of a diff for a file that has no version in HEAD (or no working tree copy)
 	// is served by this extension, not by `git:` — see emptyDocument.ts.
-	context.subscriptions.push(controller, registerEmptyDocumentProvider());
+	// "Show the full comment" links in shortened comments open the text in a virtual document.
+	context.subscriptions.push(controller, registerEmptyDocumentProvider(), registerFullComment());
 
 	// --- repository registry -----------------------------------------------------------------
 
@@ -363,10 +365,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 				return;
 			}
 			// Switch just this one comment into VS Code's native editing textarea;
-			// nothing is written to the store until Save.
+			// nothing is written to the store until Save. A shortened long comment is
+			// edited in full, else Save would store the preview.
 			thread.comments = thread.comments.map((c) =>
 				c === comment
-					? ({ ...c, mode: vscode.CommentMode.Editing, contextValue: 'editing' } as HunkComment)
+					? ({
+							...c,
+							body: comment.fullText ?? c.body,
+							mode: vscode.CommentMode.Editing,
+							contextValue: 'editing',
+						} as HunkComment)
 					: c,
 			);
 		}),

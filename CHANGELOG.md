@@ -2,6 +2,10 @@
 
 All notable changes to the "hunk-review" extension will be documented in this file.
 
+## [0.8.3]
+
+- Fix the tail of a long comment (typically an agent reply) being cut off with no way to read it: VS Code caps a comment thread at 80% of the editor height and silently clips the rest. Long comments now show a shortened preview with a **Show the full comment** link that opens the whole text as rendered Markdown beside the diff. Editing a long pending comment still edits its full text.
+
 ## [0.8.2]
 
 - Fix comments vanishing right after they are sent (and the Comments panel going empty). The store was written in place — truncate, then write — so a read that landed between the two steps saw a half-written file, took it for corruption, renamed it to `comments.json.corrupt-<timestamp>` and restarted the review from an empty store, losing every thread of that repository. The store and the archive are now written atomically (a sibling temp file renamed over the target), so a reader always sees either the old or the new file.

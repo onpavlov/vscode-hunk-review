@@ -17,7 +17,7 @@ VS Code extension "hunk-review": lets you comment on uncommitted diffs in native
 
 ## Architecture
 
-`src/extension.ts` `activate()` is the composition root: it constructs all collaborators as plain classes wired together by closures (no DI framework) and registers the `hunk-review.*` commands from `package.json`. Every collaborator takes its side-effecting dependency (git API, hunk CLI runner, terminal factory) as a constructor parameter so tests can inject fakes instead of touching real `vscode.git` or spawning the real `hunk` binary.
+`src/extension.ts` `activate()` is the composition root: it creates the shared pieces (hunk CLI, the single `CommentController`, status bar items), registers the `hunk-review.*` commands from `package.json`, and creates one `RepoReview` (`src/repoReview.ts`) per git repository reported by the `vscode.git` API, including repositories opened later. `RepoReview` owns that repository's store, hunk session, live-update loop and comment threads, and wires the collaborators below as plain classes (no DI framework). Window-level commands pick the repository of the active editor, else ask; comment-level commands are routed by the comment's document. Every collaborator takes its side-effecting dependency (git API, hunk CLI runner, terminal factory) as a constructor parameter so tests can inject fakes instead of touching real `vscode.git` or spawning the real `hunk` binary.
 
 Collaborators (`src/*.ts`):
 - **`hunkCli.ts`** — thin subprocess wrapper around the `hunk` CLI (`session list/comment/review/reload`, all `--json`). Normalizes field-name drift between hunk versions/sources (e.g. `noteId`/`commentId`, `newLines`/`new_lines`) and subprocess errors into `HunkNotInstalledError`/`HunkCommandError`.
@@ -28,6 +28,7 @@ Collaborators (`src/*.ts`):
 - **`commentBridge.ts`** — merges stored comments and hunk notes (agent replies) into VS Code `CommentThread`s keyed by `file:line`. Filters out echoes (the extension's own sent comments coming back from `comment list`) by `sessionCommentId` and by a `(file, line, text)` fallback match, and serializes concurrent `refresh()` calls through a promise chain to avoid duplicate threads when a send and a watcher-triggered refresh race.
 - **`staleComments.ts`** — pure functions: turns `session review` hunk ranges into changed-line ranges, and finds which pending comments' anchor line no longer falls inside any changed range (marked `stale` on next refresh/send).
 - **`decorations.ts`** / **`statusText.ts`** / **`debounce.ts`** — small pure/UI-only helpers (line highlighting, status bar text, a generic trigger-debouncer).
+- **`longComment.ts`** — shortens long comment bodies for the thread (VS Code clips a comment widget taller than 80% of the editor without a scrollbar) and appends a trusted `command:hunk-review.showFullComment` link; the command opens the full text, carried in the link and then in the `hunk-review-comment:` URI query, as a Markdown preview. `HunkComment.fullText` keeps the whole text so Edit doesn't save the preview. The command is internal (not in `contributes.commands`).
 
 ### Key flows worth understanding before editing `extension.ts`
 
