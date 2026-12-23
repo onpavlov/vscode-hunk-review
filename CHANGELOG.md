@@ -2,6 +2,10 @@
 
 All notable changes to the "hunk-review" extension will be documented in this file.
 
+## [0.8.4]
+
+- Fix the **Show the full comment** link breaking when the comment contains an unbalanced parenthesis, such as a `1)` list item: the link ended at that parenthesis and the rest of the encoded text spilled into the thread as `%D0%BC…`.
+
 ## [0.8.3]
 
 - Fix the tail of a long comment (typically an agent reply) being cut off with no way to read it: VS Code caps a comment thread at 80% of the editor height and silently clips the rest. Long comments now show a shortened preview with a **Show the full comment** link that opens the whole text as rendered Markdown beside the diff. Editing a long pending comment still edits its full text.

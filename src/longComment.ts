@@ -92,6 +92,14 @@ function cutAtWord(line: string, budget: number): string {
 }
 
 /**
+ * Command arguments for a Markdown link target. `encodeURIComponent` leaves parentheses as is,
+ * and an unbalanced one in the text (a "1)" list item, a smiley) would end the link early.
+ */
+function encodeLinkArgs(args: unknown[]): string {
+	return encodeURIComponent(JSON.stringify(args)).replace(/\(/g, '%28').replace(/\)/g, '%29');
+}
+
+/**
  * Comment body for the thread: the whole text when it fits, else the preview plus a link that
  * opens the full text (`SHOW_FULL_COMMENT_COMMAND`). The link carries the text itself, so the
  * command needs no lookup and works for notes from a session that has already ended.
@@ -101,7 +109,7 @@ export function renderCommentBody(text: string, author: string): vscode.Markdown
 	if (!preview.truncated) {
 		return new vscode.MarkdownString(text);
 	}
-	const args = encodeURIComponent(JSON.stringify([{ author, text }]));
+	const args = encodeLinkArgs([{ author, text }]);
 	const md = new vscode.MarkdownString(
 		`${preview.text}\n\n[${vscode.l10n.t('Show the full comment')}](command:${SHOW_FULL_COMMENT_COMMAND}?${args})`,
 	);

@@ -65,6 +65,14 @@ suite('renderCommentBody', () => {
 		assert.deepStrictEqual(md.isTrusted, { enabledCommands: [SHOW_FULL_COMMENT_COMMAND] });
 	});
 
+	test('parentheses in the text do not end the link early', () => {
+		const text = '1) first (a);\n2) second :(\n'.repeat(20);
+		const md = renderCommentBody(text, 'Agent (AI)');
+		const link = /\(command:[^?]+\?([^()\s]+)\)$/.exec(md.value);
+		assert.ok(link, md.value);
+		assert.deepStrictEqual(JSON.parse(decodeURIComponent(link[1])), [{ author: 'Agent (AI)', text }]);
+	});
+
 	test('the full text survives the document URI round trip', () => {
 		const text = 'a & b ? c # d %20 / e\nновая строка';
 		const uri = vscode.Uri.parse(fullCommentUri('a/b', text).toString());
