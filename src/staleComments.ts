@@ -43,12 +43,22 @@ export function findOutOfDiffCommentIds(
 }
 
 /**
- * Cached notes whose anchor line (new side; replies share their parent's) is no longer
+ * Where a hunk note sits: a line on the original side for notes on deleted lines,
+ * otherwise a line on the new side.
+ */
+export function noteTarget(note: HunkNote): { oldLine: number } | { newLine: number } {
+	return !note.newRange && note.oldRange
+		? { oldLine: note.oldRange[0] }
+		: { newLine: note.newRange?.[0] ?? 1 };
+}
+
+/**
+ * Cached notes whose anchor line (replies share their parent's) is no longer
  * in the diff — archived together with the comments after a commit. Returns note ids.
  */
 export function findOutOfDiffNoteIds(notes: HunkNote[], changedLines: ChangedLines): string[] {
 	return notes
-		.filter((n) => !isLineInDiff(n.filePath, { newLine: n.newRange?.[0] ?? 1 }, changedLines))
+		.filter((n) => !isLineInDiff(n.filePath, noteTarget(n), changedLines))
 		.map((n) => n.noteId);
 }
 

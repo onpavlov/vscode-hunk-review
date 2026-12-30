@@ -183,9 +183,15 @@ export class HunkCli {
 	}
 
 	// Field shapes of `comment list --json` drift between versions/sources:
-	// noteId|commentId, newRange|line, body|summary, source, author — optional.
+	// noteId|commentId, newRange|oldRange|side+line, body|summary, source, author — optional.
 	private normalizeNote(c: Record<string, unknown>): HunkNote {
 		const line = (c['line'] ?? 1) as number;
+		// A note on a deleted line carries `oldRange` alone (or `side: "old"`): without a side
+		// it would be taken for a note on the new side of the diff.
+		const oldRange = (c['oldRange'] ?? (c['side'] === 'old' ? [line, line] : undefined)) as
+			| [number, number]
+			| undefined;
+		const newRange = (c['newRange'] ?? undefined) as [number, number] | undefined;
 		return {
 			noteId: (c['noteId'] ?? c['commentId'] ?? '') as string,
 			parentId: c['parentId'] as string | undefined,
@@ -193,7 +199,7 @@ export class HunkCli {
 			author: c['author'] as string | undefined,
 			filePath: (c['filePath'] ?? '') as string,
 			hunkIndex: (c['hunkIndex'] ?? 0) as number,
-			newRange: (c['newRange'] ?? [line, line]) as [number, number],
+			...(oldRange && !newRange ? { oldRange } : { newRange: newRange ?? [line, line] }),
 			body: (c['body'] ?? c['summary'] ?? '') as string,
 			createdAt: (c['createdAt'] ?? '') as string,
 			editable: (c['editable'] ?? false) as boolean,

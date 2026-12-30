@@ -185,6 +185,24 @@ suite('findOutOfDiffNoteIds', () => {
 		);
 		assert.deepStrictEqual(ids, ['out', 'gone']);
 	});
+
+	test('a note on a deleted line is checked against the old side', () => {
+		const changed = {
+			newLines: new Map<string, LineRange[]>([['a.ts', [{ start: 1, end: 2 }]]]),
+			oldLines: new Map<string, LineRange[]>([['a.ts', [{ start: 10, end: 14 }]]]),
+		};
+		const note = (noteId: string, line: number) => ({
+			noteId,
+			source: 'agent',
+			filePath: 'a.ts',
+			hunkIndex: 0,
+			oldRange: [line, line] as [number, number],
+			body: '',
+			createdAt: '',
+			editable: false,
+		});
+		assert.deepStrictEqual(findOutOfDiffNoteIds([note('in', 13), note('out', 1)], changed), ['out']);
+	});
 });
 
 suite('staging a change takes its comments out of the review', () => {

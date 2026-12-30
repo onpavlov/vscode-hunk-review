@@ -70,6 +70,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	const sendStatusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
 	sendStatusBar.command = 'hunk-review.sendComments';
 
+	// Shown whenever there is anything to list in the Comments panel, with or without a session.
+	const commentsStatusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 97);
+	commentsStatusBar.text = `$(comment-discussion) ${vscode.l10n.t('Open comments')}`;
+	commentsStatusBar.tooltip = vscode.l10n.t('Open the Comments panel');
+	commentsStatusBar.command = 'hunk-review.openComments';
+
 	const totalPending = async (): Promise<number> => {
 		let total = 0;
 		for (const review of [...reviews.values()]) {
@@ -98,6 +104,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			sendStatusBar.show();
 		} else {
 			sendStatusBar.hide();
+		}
+		const hasComments = (await filterReviews((r) => r.hasStoredComments())).length > 0;
+		await vscode.commands.executeCommand('setContext', 'hunk-review.hasComments', hasComments);
+		if (hasComments) {
+			commentsStatusBar.show();
+		} else {
+			commentsStatusBar.hide();
 		}
 	};
 
@@ -272,6 +285,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		}
 	};
 
+	// VS Code's own Comments panel: it lists the threads of the shared comment controller.
+	const openComments = () => vscode.commands.executeCommand('workbench.action.focusCommentsPanel');
+
 	// Stop/connect/clear prefer the repositories where there is something to act on.
 	const sessionTarget = async () => {
 		const live = await filterReviews((r) => r.hasSession());
@@ -289,6 +305,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		statusBar,
 		sendStatusBar,
 		startStatusBar,
+		commentsStatusBar,
 		{
 			dispose: () => {
 				for (const review of reviews.values()) {
@@ -316,6 +333,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		vscode.workspace.onDidSaveTextDocument((doc) => reviewOwning(doc.uri)?.triggerWorktreeUpdate()),
 		vscode.commands.registerCommand('hunk-review.openDiff', openDiff),
 		vscode.commands.registerCommand('hunk-review.sendComments', sendComments),
+		vscode.commands.registerCommand('hunk-review.openComments', openComments),
 		vscode.commands.registerCommand('hunk-review.stopSession', stopSession),
 		vscode.commands.registerCommand('hunk-review.connectToSession', connectToSession),
 		vscode.commands.registerCommand('hunk-review.clearSession', clearSession),
@@ -440,6 +458,7 @@ function registerStubCommands(context: vscode.ExtensionContext): void {
 	context.subscriptions.push(
 		vscode.commands.registerCommand('hunk-review.openDiff', noWorkspace),
 		vscode.commands.registerCommand('hunk-review.sendComments', noWorkspace),
+		vscode.commands.registerCommand('hunk-review.openComments', noWorkspace),
 		vscode.commands.registerCommand('hunk-review.stopSession', noWorkspace),
 		vscode.commands.registerCommand('hunk-review.connectToSession', noWorkspace),
 		vscode.commands.registerCommand('hunk-review.clearSession', noWorkspace),

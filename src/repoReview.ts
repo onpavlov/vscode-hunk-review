@@ -54,7 +54,7 @@ export interface RepoReviewDeps {
 	warnHunkNotInstalled(): void;
 	/** Whether the window has several repositories — messages then name the one they are about. */
 	isMultiRepo(): boolean;
-	/** The pending count or the session liveness changed: the shared status bar needs a redraw. */
+	/** The stored comments or the session liveness changed: the shared status bar needs a redraw. */
 	onStateChange(): void;
 }
 
@@ -137,6 +137,7 @@ export class RepoReview implements vscode.Disposable {
 				if (session) {
 					await this.store.mergeNotes(session.sessionId, notes).catch(() => undefined);
 				}
+				this.deps.onStateChange();
 				await this.bridge.refresh();
 			}),
 			this.sync.onSessionLost(() => {
@@ -148,6 +149,9 @@ export class RepoReview implements vscode.Disposable {
 						: vscode.l10n.t('hunk session ended'),
 				);
 			}),
+		);
+		this.disposables.push(
+			vscode.workspace.onDidChangeTextDocument((e) => this.bridge.onDocumentChanged(e)),
 		);
 		const repoState = this.diff.getRepo()?.state;
 		if (repoState?.onDidChange) {

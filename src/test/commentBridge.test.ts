@@ -38,6 +38,64 @@ suite('buildThreadDescriptors', () => {
 		assert.strictEqual(desc[0].collapsed, true);
 	});
 
+	test('an agent reply to a comment on a deleted line joins its thread on the old side', () => {
+		const note = (over: Partial<HunkNote>): HunkNote => ({
+			noteId: 'mcp:1',
+			source: 'agent',
+			filePath: 'src/a.ts',
+			hunkIndex: 0,
+			oldRange: [13, 13],
+			body: '',
+			createdAt: '2026-09-10T00:00:01Z',
+			editable: false,
+			...over,
+		});
+		const desc = buildThreadDescriptors(
+			[stored({ status: 'sent', sessionCommentId: 'mcp:1', target: { oldLine: 13 } })],
+			[
+				note({ author: 'user', body: 'ours' }),
+				note({ noteId: 'mcp:2', parentId: 'mcp:1', body: 'reply' }),
+			],
+		);
+		assert.deepStrictEqual(
+			desc.map((d) => [d.side, d.start, d.comments.map((c) => c.body)]),
+			[['old', 13, ['ours', 'reply']]],
+		);
+	});
+
+	test('the whole discussion follows a re-anchored comment', () => {
+		// The store moved our comment to line 20; hunk still has the notes on line 10.
+		const note = (noteId: string, parentId: string, body: string): HunkNote => ({
+			noteId,
+			parentId,
+			source: 'agent',
+			filePath: 'src/a.ts',
+			hunkIndex: 0,
+			newRange: [10, 10],
+			body,
+			createdAt: '2026-09-10T00:00:01Z',
+			editable: false,
+		});
+		const desc = buildThreadDescriptors(
+			[
+				stored({ status: 'sent', sessionCommentId: 'mcp:1', target: { newLine: 20 } }),
+				stored({
+					id: 'c2',
+					status: 'sent',
+					sessionCommentId: 'mcp:3',
+					replyTo: 'mcp:2',
+					summary: 'our answer',
+					createdAt: '2026-09-10T00:00:02Z',
+				}),
+			],
+			[note('mcp:2', 'mcp:1', 'question'), note('mcp:4', 'mcp:3', 'done')],
+		);
+		assert.deepStrictEqual(
+			desc.map((d) => [d.start, d.comments.map((c) => c.body)]),
+			[[20, ['ours', 'question', 'our answer', 'done']]],
+		);
+	});
+
 	test('our echoed comment from the session is filtered out', () => {
 		const echo: HunkNote = {
 			noteId: 'mcp:9',

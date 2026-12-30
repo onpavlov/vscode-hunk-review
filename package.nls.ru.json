@@ -1,6 +1,7 @@
 {
 	"command.openDiff.title": "Открыть ревью рабочего дерева",
 	"command.sendComments.title": "Отправить комментарии агенту",
+	"command.openComments.title": "Открыть комментарии",
 	"command.stopSession.title": "Остановить hunk сессию",
 	"command.connectToSession.title": "Подключиться к сессии",
 	"command.clearSession.title": "Очистить hunk сессию",

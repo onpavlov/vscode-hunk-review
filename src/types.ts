@@ -102,7 +102,10 @@ export interface HunkNote {
 	author?: string;
 	filePath: string;
 	hunkIndex: number;
-	newRange: [number, number];
+	/** Lines on the new side; absent when the note sits on a deleted line (then `oldRange` is set). */
+	newRange?: [number, number];
+	/** Lines on the original (HEAD) side, for notes on deleted lines and replies to them. */
+	oldRange?: [number, number];
 	body: string;
 	createdAt: string;
 	editable: boolean;

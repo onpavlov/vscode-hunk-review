@@ -2,6 +2,13 @@
 
 All notable changes to the "hunk-review" extension will be documented in this file.
 
+## [0.9.0]
+
+- New **Open comments** button in the status bar, next to "Start review" (also the **Open Comments** command): opens the VS Code Comments panel. It is shown only while the review has comments or agent notes, whether or not a hunk session is live.
+- Fix agent replies to a comment on a **deleted** line landing in a separate thread on line 1 of the new side: hunk reports such notes on the old side, and the extension dropped it. They now join the thread of the comment they answer, and are archived with it after the commit.
+- Fix a discussion splitting into two threads when its first comment moves with the code: every reply now follows the first comment.
+- Fix an expanded thread jumping below unrelated code after an agent rewrote several places of the file in one write.
+
 ## [0.8.4]
 
 - Fix the **Show the full comment** link breaking when the comment contains an unbalanced parenthesis, such as a `1)` list item: the link ended at that parenthesis and the rest of the encoded text spilled into the thread as `%D0%BC…`.

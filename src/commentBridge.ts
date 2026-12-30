@@ -1,9 +1,10 @@
 import * as vscode from 'vscode';
-import type { HunkNote, StoredComment } from './types.js';
+import type { CommentTarget, HunkNote, StoredComment } from './types.js';
 import type { CommentStore } from './commentStore.js';
 import type { ChangedLines } from './diffService.js';
 import { repoRelative } from './repoPaths.js';
 import { renderCommentBody } from './longComment.js';
+import { noteTarget } from './staleComments.js';
 
 /**
  * Re-applies a thread's range to VS Code even when the new range equals the
@@ -21,6 +22,26 @@ function forceThreadRange(thread: vscode.CommentThread, range: vscode.Range): vo
 	// MAX_SAFE_INTEGER column, this one ends on column 0.
 	thread.range = new vscode.Range(0, 0, 0, 0);
 	thread.range = range;
+}
+
+/**
+ * How long a displaced thread stays on the neighbouring line. Longer than the 100 ms debounce of
+ * the extension host, so that both positions reach VS Code as separate updates.
+ */
+const DISPLACED_NUDGE_MS = 250;
+
+/**
+ * Whether an edit replaced the line itself, not just moved it. VS Code reloads a file changed on
+ * disk with one replacement spanning everything between the first and the last difference.
+ */
+function replacesLine(change: vscode.TextDocumentContentChangeEvent, line: number): boolean {
+	const { start, end } = change.range;
+	return (
+		!change.range.isEmpty &&
+		start.line <= line &&
+		line <= end.line &&
+		(end.line > start.line || change.text.includes('\n'))
+	);
 }
 
 function statusLabel(status: StoredComment['status']): string | undefined {
@@ -92,6 +113,56 @@ export interface ThreadDescriptor {
 	side: 'old' | 'new';
 }
 
+interface Position {
+	file: string;
+	side: 'old' | 'new';
+	line: number;
+}
+
+function positionOf(file: string, target: CommentTarget): Position {
+	return target.oldLine !== undefined
+		? { file, side: 'old', line: target.oldLine }
+		: { file, side: 'new', line: target.newLine ?? 1 };
+}
+
+/**
+ * Resolves the position of a comment to the one of the discussion's first comment, so that a
+ * whole reply tree always renders as one thread. Our own comments win over their echoes in hunk:
+ * the store follows the code when it moves, while hunk keeps the line a note was created on.
+ */
+function createLocator(
+	stored: StoredComment[],
+	notes: HunkNote[],
+): (own: Position, parentId: string | undefined) => Position {
+	const byId = new Map<string, { position: Position; parentId?: string }>();
+	for (const n of notes) {
+		byId.set(n.noteId, { position: positionOf(n.filePath, noteTarget(n)), parentId: n.parentId });
+	}
+	for (const c of stored) {
+		if (c.sessionCommentId) {
+			byId.set(c.sessionCommentId, {
+				position: positionOf(c.filePath, c.target),
+				parentId: c.replyTo,
+			});
+		}
+	}
+	return (own, parentId) => {
+		let position = own;
+		const seen = new Set<string>();
+		let next = parentId;
+		while (next && !seen.has(next)) {
+			seen.add(next); // malformed parent cycle — never loop
+			const parent = byId.get(next);
+			if (!parent) {
+				break;
+			}
+			position = parent.position;
+			next = parent.parentId;
+		}
+		return position;
+	};
+}
+
 export function buildThreadDescriptors(
 	stored: StoredComment[],
 	notes: HunkNote[],
@@ -104,20 +175,20 @@ export function buildThreadDescriptors(
 	const ownIds = new Set(
 		stored.map((c) => c.sessionCommentId).filter((id): id is string => !!id),
 	);
+	const locate = createLocator(stored, notes);
+	const locateStored = (c: StoredComment) => locate(positionOf(c.filePath, c.target), c.replyTo);
 	const ownEcho = new Set(
 		stored
 			.filter((c) => c.status !== 'pending')
-			.map((c) =>
-				keyOf(c.filePath, c.target.oldLine !== undefined ? 'old' : 'new', c.target.newLine ?? c.target.oldLine ?? 1) +
-				'|' +
-				c.summary,
-			),
+			.map((c) => {
+				const { file, side, line } = locateStored(c);
+				return keyOf(file, side, line) + '|' + c.summary;
+			}),
 	);
 
 	for (const c of stored) {
-		const side: 'old' | 'new' = c.target.oldLine !== undefined ? 'old' : 'new';
-		const line = side === 'old' ? c.target.oldLine! : c.target.newLine!;
-		const key = keyOf(c.filePath, side, line);
+		const { file, side, line } = locateStored(c);
+		const key = keyOf(file, side, line);
 		const existing = threads.get(key);
 		const descriptor: ThreadCommentDescriptor = {
 			author: vscode.l10n.t('You'),
@@ -136,7 +207,7 @@ export function buildThreadDescriptors(
 			existing.collapsed &&= descriptor.readOnly;
 		} else {
 			threads.set(key, {
-				file: c.filePath,
+				file,
 				start: line,
 				end: line,
 				threadKey: key,
@@ -147,19 +218,13 @@ export function buildThreadDescriptors(
 		}
 	}
 
-	// Agent notes always come with newRange — anchored to the new side of the diff.
-	const notePos = new Map(
-		notes.map((n) => [n.noteId, { file: n.filePath, line: n.newRange?.[0] ?? 1 }]),
-	);
 	for (const n of notes) {
-		// Agent replies (parentId) attach to the parent note's thread.
-		const anchor = n.parentId ? (notePos.get(n.parentId) ?? null) : null;
-		const file = anchor?.file ?? n.filePath;
-		const line = anchor?.line ?? n.newRange?.[0] ?? 1;
-		if (ownIds.has(n.noteId) || ownEcho.has(keyOf(file, 'new', line) + '|' + n.body)) {
+		// Agent replies (parentId) attach to the thread of the comment they answer.
+		const { file, side, line } = locate(positionOf(n.filePath, noteTarget(n)), n.parentId);
+		const key = keyOf(file, side, line);
+		if (ownIds.has(n.noteId) || ownEcho.has(key + '|' + n.body)) {
 			continue;
 		}
-		const key = keyOf(file, 'new', line);
 		const who = noteAuthor(n);
 		const descriptor: ThreadCommentDescriptor = {
 			author: who.author,
@@ -180,11 +245,11 @@ export function buildThreadDescriptors(
 			threads.set(key, {
 				file,
 				start: line,
-				end: n.parentId ? line : (n.newRange?.[1] ?? line),
+				end: n.parentId ? line : ((side === 'old' ? n.oldRange : n.newRange)?.[1] ?? line),
 				threadKey: key,
 				comments: [descriptor],
 				collapsed: true,
-				side: 'new',
+				side,
 			});
 		}
 	}
@@ -264,6 +329,8 @@ export class CommentBridge {
 	private extensionUri?: vscode.Uri;
 	private threadByKey = new Map<string, vscode.CommentThread>();
 	private anchorByKey = new Map<string, ThreadAnchor>();
+	/** Threads whose line was replaced by an edit since the last refresh — see onDocumentChanged. */
+	private displaced = new Set<string>();
 	// Refresh queue: concurrent calls (sendComments + onDidChange)
 	// without serialization create duplicate threads — orphaned copies linger in the UI.
 	private refreshChain: Promise<void> = Promise.resolve();
@@ -358,6 +425,26 @@ export class CommentBridge {
 			.map((r) => new vscode.Range(r.start - 1, 0, r.end - 1, Number.MAX_SAFE_INTEGER));
 	}
 
+	/**
+	 * Notes the threads an edit has displaced. When the commented line is inside a replaced block
+	 * (an agent editing several places of the file in one write), VS Code moves the anchor of the
+	 * expanded comment widget to the end of that block and the thread jumps there on its next
+	 * layout, e.g. when a reply arrives. The next refresh puts such threads back.
+	 */
+	onDocumentChanged(event: vscode.TextDocumentChangeEvent): void {
+		const uri = event.document.uri.toString();
+		for (const [key, thread] of this.threadByKey) {
+			const line = thread.range?.start.line;
+			if (
+				line !== undefined &&
+				thread.uri.toString() === uri &&
+				event.contentChanges.some((change) => replacesLine(change, line))
+			) {
+				this.displaced.add(key);
+			}
+		}
+	}
+
 	refresh(): Promise<void> {
 		const run = this.refreshChain.then(() => this.doRefresh());
 		this.refreshChain = run.catch(() => undefined);
@@ -373,6 +460,7 @@ export class CommentBridge {
 		const notes = await this.syncNotes();
 		const descriptors = buildThreadDescriptors(storeData.comments, notes);
 		const seenKeys = new Set<string>();
+		const nudged: Array<{ thread: vscode.CommentThread; range: vscode.Range }> = [];
 
 		const repliesSupported = this.repliesSupported();
 		this.anchorByKey.clear();
@@ -419,7 +507,15 @@ export class CommentBridge {
 				// (or reassigning collapsibleState) resets whatever expand/collapse
 				// state the user set by hand in the UI, since VS Code only consults
 				// collapsibleState when the thread is first created.
-				forceThreadRange(existing, range);
+				if (this.displaced.delete(d.threadKey)) {
+					// VS Code re-shows the widget only when the thread's line changes, so the
+					// thread visits the neighbouring line and comes back below.
+					const line = range.start.line > 0 ? range.start.line - 1 : 1;
+					existing.range = new vscode.Range(line, 0, line, Number.MAX_SAFE_INTEGER);
+					nudged.push({ thread: existing, range });
+				} else {
+					forceThreadRange(existing, range);
+				}
 				// Comments currently open in the native editing textarea keep their exact
 				// object (unsaved input and Editing mode intact) instead of being replaced —
 				// background refreshes (polling, other threads' saves) used to blow away
@@ -463,6 +559,17 @@ export class CommentBridge {
 			if (!seenKeys.has(key)) {
 				thread.dispose();
 				this.threadByKey.delete(key);
+				this.displaced.delete(key);
+			}
+		}
+
+		if (nudged.length > 0) {
+			await new Promise((resolve) => setTimeout(resolve, DISPLACED_NUDGE_MS));
+			const alive = new Set(this.threadByKey.values());
+			for (const { thread, range } of nudged) {
+				if (alive.has(thread)) {
+					thread.range = range;
+				}
 			}
 		}
 	}

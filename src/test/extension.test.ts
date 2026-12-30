@@ -15,6 +15,7 @@ suite('extension activation', () => {
 		for (const id of [
 			'hunk-review.openDiff',
 			'hunk-review.sendComments',
+			'hunk-review.openComments',
 			'hunk-review.stopSession',
 			'hunk-review.connectToSession',
 			'hunk-review.clearSession',

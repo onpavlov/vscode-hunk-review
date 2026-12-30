@@ -1,6 +1,7 @@
 {
 	"command.openDiff.title": "Open Working Tree Review",
 	"command.sendComments.title": "Send Comments to Agent",
+	"command.openComments.title": "Open Comments",
 	"command.stopSession.title": "Stop hunk Session",
 	"command.connectToSession.title": "Connect to Session",
 	"command.clearSession.title": "Clear hunk Session",

@@ -86,6 +86,25 @@ suite('HunkCli', () => {
 		);
 	});
 
+	test('listNotes keeps the side of a note on a deleted line', async () => {
+		const stdout = JSON.stringify({
+			comments: [
+				{ noteId: 'range', body: '', oldRange: [13, 13] },
+				{ commentId: 'line', summary: '', side: 'old', line: 13 },
+				{ commentId: 'new', summary: '', side: 'new', line: 12 },
+			],
+		});
+		const cli = createHunkCli(async () => ({ stdout, stderr: '' }));
+		assert.deepStrictEqual(
+			(await cli.listNotes('/tmp/r')).map((n) => [n.oldRange, n.newRange]),
+			[
+				[[13, 13], undefined],
+				[[13, 13], undefined],
+				[undefined, [12, 12]],
+			],
+		);
+	});
+
 	test('version runs "hunk --version" and trims the output', async () => {
 		const cli = createHunkCli(async (_file, args) => {
 			assert.deepStrictEqual(args, ['--version']);

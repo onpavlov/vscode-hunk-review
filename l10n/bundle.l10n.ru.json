@@ -45,6 +45,8 @@
 	"hunk session is not running": "hunk-сессия не запущена",
 	"Start review": "Начать ревью",
 	"Open the working tree review": "Открыть ревью рабочего дерева",
+	"Open comments": "Открыть комментарии",
+	"Open the Comments panel": "Открыть панель с комментариями",
 	"Copy install command": "Скопировать команду установки",
 	"Open install docs": "Открыть инструкцию по установке",
 	"The hunk CLI was not found in PATH. Comments are saved locally, but sending them to an agent needs hunk. Install it with \"{0}\" (or via Homebrew / the install script), then reload the window.": "hunk CLI не найден в PATH. Комментарии сохраняются локально, но для отправки агенту нужен hunk. Установите его командой «{0}» (или через Homebrew / установочный скрипт) и перезагрузите окно.",

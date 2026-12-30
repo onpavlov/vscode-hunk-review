@@ -192,4 +192,47 @@ suite('CommentBridge thread anchors', () => {
 			bridge.dispose();
 		}
 	});
+
+	/** Lines the thread was put on during a refresh that follows the given edit. */
+	async function linesAfterEdit(range: vscode.Range, text: string): Promise<number[]> {
+		const uri = vscode.Uri.file('/repo/src/a.ts');
+		const bridge = bridgeAnchoringAt(() => uri);
+		bridge.activate(fakeContext() as never);
+		try {
+			await bridge.refresh();
+			const real = threadOf(bridge)!;
+			const lines: number[] = [];
+			const spy = new Proxy(real, {
+				set(target, property, value) {
+					if (property === 'range') {
+						lines.push((value as vscode.Range).start.line);
+					}
+					return Reflect.set(target, property, value, target);
+				},
+				get: (target, property) => Reflect.get(target, property, target) as unknown,
+			});
+			(bridge as unknown as { threadByKey: Map<string, vscode.CommentThread> }).threadByKey.set(
+				'src/a.ts:new:5',
+				spy,
+			);
+			bridge.onDocumentChanged({
+				document: { uri },
+				contentChanges: [{ range, rangeOffset: 0, rangeLength: 0, text }],
+			} as unknown as vscode.TextDocumentChangeEvent);
+			await bridge.refresh();
+			return lines;
+		} finally {
+			bridge.dispose();
+		}
+	}
+
+	test('a thread whose line was replaced visits the neighbouring line to get its widget moved', async () => {
+		assert.deepStrictEqual(await linesAfterEdit(new vscode.Range(3, 0, 9, 1), 'x\ny'), [3, 4]);
+	});
+
+	test('edits that only move the line, or type inside it, do not make the thread jump', async () => {
+		assert.deepStrictEqual(await linesAfterEdit(new vscode.Range(0, 0, 1, 0), 'x\ny\n'), [0, 4]);
+		assert.deepStrictEqual(await linesAfterEdit(new vscode.Range(4, 1, 4, 3), 'ab'), [0, 4]);
+		assert.deepStrictEqual(await linesAfterEdit(new vscode.Range(4, 3, 4, 3), '\n'), [0, 4]);
+	});
 });

@@ -3,6 +3,10 @@
 Comment on diffs in VS Code and send the comments to a live hunk session
 where a coding agent can read them.
 
+![Demo: comment on a diff, send the comments to a hunk session, let the agent answer with the hunk-review skill](assets/demo.gif)
+
+[Watch in full quality (MP4)](assets/demo.mp4)
+
 ## What the extension does
 
 - Opens a review of uncommitted **working tree** changes (unstaged edits and
@@ -20,6 +24,8 @@ where a coding agent can read them.
 - "Send comments to agent" — sends pending comments as a batch to the live
   hunk session; if no session exists, it starts one in a hidden background
   terminal ("hunk review session") that does not steal focus.
+- "Open comments" in the status bar (`hunk-review.openComments`) — opens the
+  VS Code Comments panel; shown while the review has comments or agent notes.
 - "Connect to session" (`hunk-review.connectToSession`) — reveals the hidden
   terminal with the running hunk TUI so you can interact with the session.
 - Picks up agent replies and notes from hunk into VS Code threads (replies
@@ -108,9 +114,13 @@ check-types`, `npm run lint`. Build: `npm run compile`; production package:
 3. "Send Comments to Agent" → a hidden terminal with the hunk
    TUI starts in the background, comments are sent as a batch and become
    `you (sent)`. Use "Connect to Session" to open the TUI.
-4. Agent replies arrive in the threads automatically (~5 s). Answer with the
-   Reply button on a note and send again to continue the discussion.
-5. Once you commit or revert the changes, the background session stops
+4. Ask your agent to use the `hunk-review` skill — it does not pick the comments
+   up on its own. For example, in pi: `/skill:hunk-review reply to my review comments`
+   (see [Agent setup](#agent-setup-the-hunk-review-skill)).
+5. Agent replies appear in the threads within ~5 s. Answer with the
+   Reply button on a note, send again and run the skill again to continue the
+   discussion.
+6. Once you commit or revert the changes, the background session stops
    itself.
 
 ## Extension Settings
